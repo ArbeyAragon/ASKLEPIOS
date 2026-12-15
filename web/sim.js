@@ -4,6 +4,7 @@
 // and safety state machine as the C code; timing numbers in this mode come from
 // the browser's (non real-time) event loop and are labelled as such.
 // SPDX-License-Identifier: Apache-2.0
+import { woundTask, tipFromJaw, W as WOUND } from './wound.js';
 
 const DEG = Math.PI / 180;
 const T_GESTURE = 8, T_CLUTCH = 1.5;
@@ -78,7 +79,7 @@ export class BrowserController {
   constructor() {
     this.geo = geometry();
     this.state = 0; this.reason = 'power-on'; this.since = 0; this.t = 0;
-    this.presence = 1; this.clutch = 1; this.faults = 0; this.program = 1; this.estop = false;
+    this.presence = 1; this.clutch = 1; this.faults = 0; this.program = 3; this.estop = false;
     this.filt = [0, 1].map(() => Array.from({ length: 7 }, () => new Biquad(6, 1000)));
     this.off = [-30, 0, 30];
     this.tgt = this.geo.trocars.map((_, a) => a === 1 ? v.add(this.geo.site, [0, 0, 45]) : v.add(this.geo.site, [this.off[a], 0, 0]));
@@ -104,7 +105,7 @@ export class BrowserController {
       case CMD.RESET: if (this.state === 6) { this.estop = false; this.faults &= F.STRESS; this.set(2, 'manual re-arm'); } break;
       case CMD.FAULT: this.faults ^= arg; break;
       case CMD.CLEAR: this.faults = 0; break;
-      case CMD.PROGRAM: this.program = arg; break;
+      case CMD.PROGRAM: this.program = arg; this.lastProg = -1; break;   // (re)start the program
     }
   }
   // advance wall-clock time in 1 ms ticks
@@ -131,19 +132,29 @@ export class BrowserController {
     const teleop = this.state === 4;
     if (this.program !== this.lastProg) { this.tProg = 0; this.lastProg = this.program; this.delay = []; }
     if (teleop) this.tProg += dt;
-    let g = [0, 1].map((h) => this.program === 0 ? [0, 0, 0, 0, 0, 0, 18] : sutureGesture(h === 0, this.tProg));
+    let g;
+    if (this.program === 3) {
+      // wound closure: jaw targets -> console (master) coordinates, so the same filter/scaling path is used
+      const w = woundTask(this.tProg);
+      g = [w.drv, w.grs].map((j, h) => { const b = v.add(this.geo.site, [this.off[h === 0 ? 0 : 2], 0, 0]); const d = v.sub(j.J, b); return [-3 * d[0], -3 * d[1], 3 * d[2], 0, 0, 0, j.grip]; });
+    } else g = [0, 1].map((h) => this.program === 0 ? [0, 0, 0, 0, 0, 0, 18] : sutureGesture(h === 0, this.tProg));
     if (this.program === 2) { this.delay.push(g); g = this.delay.length > 2600 ? this.delay.shift() : [[0, 0, 0, 0, 0, 0, 18], [0, 0, 0, 0, 0, 0, 18]]; }
     const vmax = (this.program === 2 ? 20 : 50) * dt; let vt = 0;
     for (let h = 0; h < 2; h++) {
       const a = h === 0 ? 0 : 2, gv = g[h].map((x, k) => this.filt[h][k].step(x));
-      const want = v.add(v.add(this.geo.site, [this.off[a], 0, 0]), [-gv[0] / 3, -gv[1] / 3, gv[2] / 3]);
+      let want = v.add(v.add(this.geo.site, [this.off[a], 0, 0]), [-gv[0] / 3, -gv[1] / 3, gv[2] / 3]);
+      if (this.program === 3) want = tipFromJaw(this.geo.trocars[a].R, want);   // jaws, not the wrist base, on the target
       if (teleop) { let d = v.sub(want, this.tgt[a]); const nn = v.norm(d); if (nn > vmax) d = v.sc(d, vmax / nn); this.tgt[a] = v.add(this.tgt[a], d); vt = Math.max(vt, Math.min(nn, vmax) / dt); }
       ik(this.geo.trocars[a], this.tgt[a], this.qc[a]);
       if (teleop) { this.qc[a][4] = gv[3] * DEG; this.qc[a][5] = Math.max(-80, Math.min(80, gv[4])) * DEG; this.qc[a][6] = Math.max(-80, Math.min(80, gv[5])) * DEG; this.qc[a][7] = Math.max(0, Math.min(60, gv[6])) * DEG; }
       this.master[h] = [gv[0], gv[1], gv[2], gv[6]];
     }
-    const mid = v.sc(v.add(this.tgt[0], this.tgt[2]), 0.5); mid[0] += this.program ? 8 * Math.sin(2 * Math.PI * this.tProg / T_GESTURE) : 0;
-    ik(this.geo.trocars[1], mid, this.qc[1]); this.qc[1][3] = Math.max(0, this.qc[1][3] - 45);
+    if (this.program === 3) {   // endoscope fixed on the wound, 50 mm away
+      ik(this.geo.trocars[1], WOUND.CAM_AIM, this.qc[1]); this.qc[1][3] = Math.max(0, this.qc[1][3] - WOUND.CAM_STANDOFF);
+    } else {
+      const mid = v.sc(v.add(this.tgt[0], this.tgt[2]), 0.5); mid[0] += this.program ? 8 * Math.sin(2 * Math.PI * this.tProg / T_GESTURE) : 0;
+      ik(this.geo.trocars[1], mid, this.qc[1]); this.qc[1][3] = Math.max(0, this.qc[1][3] - 45);
+    }
     const al = 1 - Math.exp(-2 * Math.PI * 10 * dt);
     if (teleop) for (let a = 0; a < 3; a++) for (let j = 0; j < 8; j++) this.q[a][j] += al * (this.qc[a][j] - this.q[a][j]);
     for (let i = 0; i < 2; i++) {
@@ -169,7 +180,7 @@ export class BrowserController {
   snapshot() {
     const tips = this.geo.trocars.map((tr, a) => fk(tr, this.q[a]));
     return {
-      type: 'state', t: this.t, state: STATES[this.state], reason: this.reason, faults: this.faults, presence: this.presence, clutch: this.clutch, program: this.program,
+      type: 'state', t: this.t, tprog: this.tProg, state: STATES[this.state], reason: this.reason, faults: this.faults, presence: this.presence, clutch: this.clutch, program: this.program,
       q: this.q.map((r) => r.slice()), tip: tips, master: this.master, tension: this.tension, tip_speed: this.tipSpeed,
       loop: { last: this.period.last, min: this.period.min, max: this.period.max, jitter: this.period.jit, ticks: this.tick, overruns: 0, work: 0, hist: null },
       ipc: { joints: 0, supervisor: 0, hb_seq: this.tick }, reaction: this.reaction,

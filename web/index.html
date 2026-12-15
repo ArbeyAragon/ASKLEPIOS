@@ -43,7 +43,8 @@
   <section>
     <h2>Procedure</h2>
     <div class="progs" id="programs">
-      <button data-p="1" class="on"><i>01</i><span>OR suture<small>Earth operating room</small></span></button>
+      <button data-p="3" class="on"><i>03</i><span>Wound closure<small>3 interrupted stitches · step by step</small></span></button>
+      <button data-p="1"><i>01</i><span>OR suture<small>Earth operating room</small></span></button>
       <button data-p="2"><i>02</i><span>Lunar hospital<small>Earth → Moon · 2.6 s link</small></span></button>
       <button data-p="0"><i>00</i><span>Hold position<small>instruments parked</small></span></button>
     </div>
@@ -114,11 +115,17 @@
 </aside>
 
 <div id="endo">
-  <div class="endolabel"><span class="dot"></span>ENDOSCOPE · ARM 3 · 60 fps</div>
+  <div class="endolabel"><span class="dot"></span>ENDOSCOPE · ARM 2 · 60 fps</div>
   <div class="reticle"></div>
   <div id="novideo">NO SIGNAL<small>teleoperation paused</small></div>
 </div>
 <div id="caption"></div>
+<div id="mainlabel"><span class="dot"></span>SURGEON'S VIEW · STEREO ENDOSCOPE (ARM 2) · what the console shows</div>
+<div id="steps">
+  <h3>Wound closure <span id="st_count">stitch 1 / 3</span></h3>
+  <ol id="st_list"></ol>
+  <div class="st_hands"><span><i class="c1"></i>Arm 1 · needle driver</span><span><i class="c3"></i>Arm 3 · grasper</span></div>
+</div>
 <div id="disclaimer"><b>Proposed design · research only.</b> ASKLEPIOS / CET-QUIR is a design concept and simulation. It is not a medical device, has not been clinically validated and has never been used in real surgery.</div>
 
 <script type="module" src="app.js"></script>

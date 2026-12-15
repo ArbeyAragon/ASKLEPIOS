@@ -139,3 +139,27 @@ td:first-child, th:first-child { text-align: left; color: var(--mute); }
 #disclaimer b { color: var(--amber); }
 @media (max-width: 1500px) { #disclaimer { left: auto; right: 376px; top: 80px; bottom: auto; width: 330px; } }
 @media (max-width: 1100px) { #disclaimer { right: 12px; top: auto; bottom: 214px; } }
+
+/* ---------- wound-closure step panel / surgeon's view ---------- */
+#steps { display: none; position: fixed; top: 150px; right: 378px; width: 300px; z-index: 4; padding: 12px 14px; border-radius: 14px;
+  background: rgba(5,14,26,.88); border: 1px solid rgba(70,227,168,.35); box-shadow: 0 14px 40px rgba(0,0,0,.45); }
+#steps.show { display: block; }
+#steps h3 { margin: 0 0 8px; font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--green); display: flex; justify-content: space-between; }
+#steps h3 span { color: var(--ink); font: 700 11px ui-monospace, Menlo, monospace; letter-spacing: .04em; text-transform: none; }
+#st_list { margin: 0; padding: 0; list-style: none; counter-reset: st; }
+#st_list li { counter-increment: st; display: flex; gap: 9px; align-items: center; padding: 5px 6px; border-radius: 8px; font-size: 12.5px; color: var(--dim); transition: .2s; }
+#st_list li::before { content: counter(st); width: 20px; height: 20px; flex: none; border-radius: 6px; display: grid; place-items: center;
+  font: 700 11px ui-monospace, Menlo, monospace; background: rgba(255,255,255,.05); color: var(--dim); }
+#st_list li.done { color: var(--mute); } #st_list li.done::before { content: "✓"; color: var(--green); }
+#st_list li.on { color: #fff; background: rgba(70,227,168,.14); font-weight: 600; }
+#st_list li.on::before { background: var(--green); color: #032015; }
+.st_hands { display: flex; gap: 12px; margin-top: 8px; font-size: 10.5px; color: var(--mute); }
+.st_hands i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+.st_hands .c1 { background: #4fd1ff; } .st_hands .c3 { background: #ffc857; }
+#mainlabel { display: none; position: fixed; top: 92px; left: 340px; z-index: 4; font: 700 11px ui-monospace, Menlo, monospace; letter-spacing: .12em; color: #fff;
+  text-shadow: 0 1px 4px #000; padding: 6px 10px; border-radius: 8px; background: rgba(5,14,26,.6); }
+#mainlabel .dot, .endolabel .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--red); margin-right: 7px; animation: blink 1.4s infinite; }
+body.endomain #mainlabel { display: block; }
+@media (max-width: 1100px) { #steps { right: 12px; top: 80px; width: 260px; } }
+@media (max-width: 1500px) and (min-width: 1101px) { #steps { top: 190px; } }
+@media (max-width: 760px) { #steps { top: calc(88px + 30vw); right: 12px; width: 46vw; font-size: 11px; } #mainlabel { left: 12px; } }

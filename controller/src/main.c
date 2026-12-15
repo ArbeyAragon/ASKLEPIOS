@@ -97,13 +97,13 @@ static void on_sig(int s) { (void)s; g_quit = 1; }
 
 int main(int argc, char **argv)
 {
-    int program = 1;
+    int program = 3;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--port") && i + 1 < argc) g_ws_port = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--web") && i + 1 < argc) g_web_root = argv[++i];
         else if (!strcmp(argv[i], "--auto")) g_auto = 1;
-        else if (!strcmp(argv[i], "--program") && i + 1 < argc) program = atoi(argv[++i]);
-        else { fprintf(stderr, "usage: %s [--port N] [--web DIR] [--auto] [--program 0|1|2]\n", argv[0]); return 2; }
+        else if (!strcmp(argv[i], "--program") && i + 1 < argc) { program = atoi(argv[++i]); if (program < 0 || program > 3) { fprintf(stderr, "--program must be 0, 1, 2 or 3\n"); return 2; } }
+        else { fprintf(stderr, "usage: %s [--port N] [--web DIR] [--auto] [--program 0|1|2|3]\n", argv[0]); return 2; }
     }
     signal(SIGINT, on_sig);
     signal(SIGTERM, on_sig);

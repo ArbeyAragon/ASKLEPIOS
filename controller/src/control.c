@@ -17,6 +17,10 @@
  *   2 = "Lunar hospital": same procedure from luna-hospital, tele-operated
  *       from Earth through a 2.6 s one-way link in supervised mode
  *       (delay line + 20 mm/s tip limit).
+ *   3 = "Wound closure" (default): three interrupted skin stitches on the
+ *       suture-training pad, step by step (load, bite, grasp the tip, pull
+ *       through, instrument tie, cinch, cut & reload). wound_task() gives the
+ *       JAW targets; it is the C twin of web/wound.js (same numbers).
  *   0 = hold.
  *
  * SPDX-License-Identifier: Apache-2.0
@@ -56,6 +60,89 @@ static gesture_t suture_gesture(int right, double t)
         g.open = tt < 2 ? ramp(tt, 1.5, 2, 18, 5) : ramp(tt, 7, 7.6, 5, 18);
     }
     return g;
+}
+
+/* ---- program 3: wound closure (keep in step with web/wound.js) ---- */
+#define W_NST 3
+static const double W_XS[W_NST] = {-4, 0, 4};
+#define W_RN 7.0
+#define W_CZ 3.0
+#define W_TS 16.0
+#define W_TDONE 6.0
+#define W_JAW 26.0
+#define W_CAM_STANDOFF 50.0
+typedef struct { vec3 drv, grs; double drv_grip, grs_grip; } wound_t;
+
+static double rp(double t, double t0, double t1) { return smooth((t - t0) / (t1 - t0)); }
+static double lin(double t, double t0, double t1, double a, double b) { return a + (b - a) * rp(t, t0, t1); }
+static vec3 vmix(vec3 a, vec3 b, double u) { return vadd(a, vscale(vsub(b, a), u)); }
+static vec3 w_centre(int k) { return v3(W_XS[k], -220, 910 + W_CZ); }
+static vec3 w_np(vec3 c, double a) { return v3(c.x, c.y + W_RN * cos(a), c.z + W_RN * sin(a)); }
+static vec3 w_h(int k) { return vadd(w_centre(k), v3(0, 0, 8)); }
+static vec3 w_l(int k) { return vadd(w_centre(k), v3(4, 4, 12)); }
+static vec3 w_drvhold(vec3 c, double a) { return w_np(c, a - 160 * DEG); }
+static vec3 w_grshold(vec3 c, double a) { return w_np(c, a - 15 * DEG); }
+static vec3 w_tissue(int k) { return v3(W_XS[k] + 4, -212.5, 911); }
+static vec3 w_standby(int k) { return v3(W_XS[k] - 9, -229, 922); }
+static vec3 w_tail(int k) { return v3(W_XS[k] - 3, -236, 910.4); }
+
+static wound_t wound_task(double t)
+{
+    const double AE = (180 + asin(W_CZ / W_RN) / DEG) * DEG, AX = (360 - asin(W_CZ / W_RN) / DEG) * DEG;
+    const double ABITE = AX + 40 * DEG, APULL = 520 * DEG, T = W_NST * W_TS + W_TDONE;
+    t = fmod(fmod(t, T) + T, T);
+    int done = t >= W_NST * W_TS;
+    int k = done ? W_NST - 1 : (int)(t / W_TS);
+    double tau = done ? W_TS : t - k * W_TS;
+    int kn = (k + 1) % W_NST;
+    vec3 C = w_centre(k), L = w_l(k), L2 = vadd(L, v3(6, 2, 4)), Dend = vadd(w_tail(k), v3(-1, -4, 8));
+    vec3 X = w_np(C, AX), tailp = w_np(L, APULL - M_PI);
+    vec3 e = vunit(vsub(tailp, X)), b1 = vunit(vcross(e, v3(0, 0, 1))), b2 = vcross(e, b1);
+    vec3 Wc = vadd(X, vscale(vsub(tailp, X), 0.35));
+#define WRAP(phi) vadd(Wc, vadd(vscale(b1, 3.5 * cos(phi)), vscale(b2, 3.5 * sin(phi))))
+    wound_t w; vec3 nc; double a;
+    if (tau < 5) {
+        nc = vmix(w_h(k), C, rp(tau, 0.3, 1.8));
+        a = tau < 2 ? AE : lin(tau, 2, 5, AE, ABITE);
+        w.drv = w_drvhold(nc, a); w.drv_grip = 4;
+        w.grs = vmix(w_grshold(w_h(k), AE), w_tissue(k), rp(tau, 0.2, 1.6));
+        w.grs_grip = tau < 1.4 ? 25 : lin(tau, 1.4, 1.8, 25, 4);
+    } else if (tau < 6.5) {
+        a = ABITE;
+        w.drv = w_drvhold(C, a); w.drv_grip = lin(tau, 6.3, 6.5, 4, 25);
+        w.grs = vmix(w_tissue(k), w_grshold(C, a), rp(tau, 5.2, 6.0));
+        w.grs_grip = tau < 6 ? lin(tau, 5, 5.3, 4, 25) : lin(tau, 6, 6.3, 25, 3);
+    } else if (tau < 9) {
+        a = lin(tau, 6.5, 8.2, ABITE, APULL);
+        nc = vmix(C, L, rp(tau, 8.2, 9));
+        w.grs = w_grshold(nc, a); w.grs_grip = 3;
+        w.drv = vmix(w_drvhold(C, ABITE), w_standby(k), rp(tau, 6.5, 7.5)); w.drv_grip = 25;
+    } else if (tau < 12) {
+        w.grs = w_grshold(L, APULL); w.grs_grip = 3;
+        if (tau < 9.4) w.drv = vmix(w_standby(k), WRAP(0), rp(tau, 9, 9.4));
+        else if (tau < 11) w.drv = WRAP(lin(tau, 9.4, 11, 0, 4 * M_PI));
+        else w.drv = vmix(WRAP(4 * M_PI), w_tail(k), rp(tau, 11, 11.8));
+        w.drv_grip = tau < 11 ? lin(tau, 9, 9.4, 25, 8) : tau < 11.6 ? lin(tau, 11, 11.3, 8, 25) : lin(tau, 11.6, 12, 25, 3);
+    } else if (tau < 14) {
+        nc = vmix(L, L2, rp(tau, 12, 13.4));
+        w.grs = w_grshold(nc, APULL); w.grs_grip = 3;
+        w.drv = vmix(w_tail(k), Dend, rp(tau, 12, 13.4)); w.drv_grip = 3;
+    } else {
+        nc = vmix(L2, w_h(kn), rp(tau, 14, 15.3));
+        a = lin(tau, 14, 15.3, APULL, AE + 2 * M_PI);
+        w.grs = w_grshold(nc, a); w.grs_grip = tau < 15.6 ? 3 : lin(tau, 15.6, 15.9, 3, 25);
+        w.drv = vmix(Dend, w_drvhold(nc, a), rp(tau, 14, 15.3));
+        w.drv_grip = tau < 15.3 ? lin(tau, 14, 14.3, 3, 25) : lin(tau, 15.3, 15.6, 25, 4);
+    }
+#undef WRAP
+    return w;
+}
+
+/* shaft-tip target that puts the jaw grip point at J (wrist straight) */
+static vec3 tip_from_jaw(vec3 R, vec3 J)
+{
+    vec3 d = vsub(J, R); double l = vnorm(d);
+    return vadd(R, vscale(d, fmax(0, l - W_JAW) / l));
 }
 
 static gesture_t s_delay[LUNAR_DELAY_TICKS][2];
@@ -100,7 +187,8 @@ void *control_thread(void *arg)
     for (int a = 0; a < ASK_NARMS; a++) {
         tgt[a] = vadd(g_site, v3(off[a], 0, 0));
         if (a == 1) tgt[a] = vadd(g_site, v3(0, 0, 45));
-        ask_ik(a, tgt[a], sp.q_cmd[a]);
+        /* program 3 plans jaw points: start with the jaws (not the shaft tip) at the site */
+        ask_ik(a, (g_snap.program == 3 && a != 1) ? tip_from_jaw(g_trocar[a].R, tgt[a]) : tgt[a], sp.q_cmd[a]);
         sp.q_cmd[a][J_GRIP] = 18 * DEG;
     }
     ask_setpoint_reply_t meas;
@@ -118,7 +206,7 @@ void *control_thread(void *arg)
     uint64_t prev = 0, t_teleop = 0;
     uint64_t tick = 0;
     double t_prog = 0;
-    int last_prog = -1;
+    int last_prog = -1, last_seq = -1;
 
     while (!g_quit) {
         int rcvid = MsgReceive(g_ctrl_chid, &pulse, sizeof pulse, NULL);
@@ -133,18 +221,28 @@ void *control_thread(void *arg)
         tick++;
 
         pthread_mutex_lock(&g_snap.mtx);
-        int program = g_snap.program;
+        int program = g_snap.program, seq = g_snap.program_seq;
         uint32_t faults = g_snap.faults;
         pthread_mutex_unlock(&g_snap.mtx);
 
         int teleop = (hbr.state == ST_TELEOP);
-        if (program != last_prog) { t_prog = 0; last_prog = program; memset(s_delay, 0, sizeof s_delay); }
+        if (program != last_prog || seq != last_seq) { t_prog = 0; last_prog = program; last_seq = seq; memset(s_delay, 0, sizeof s_delay); }
         if (teleop) { t_prog += dt; t_teleop++; }
 
         /* 1. master handles (surgeon), unscaled console coordinates */
         gesture_t g[2];
         for (int h = 0; h < 2; h++) {
             if (program == 0) memset(&g[h], 0, sizeof g[h]), g[h].open = 18;
+            else if (program == 3) {
+                /* wound closure: jaw targets expressed as console (master) motion,
+                 * so they go through the same filter / 3:1 scaling path */
+                wound_t w = wound_task(t_prog);
+                vec3 J = h == 0 ? w.drv : w.grs;
+                vec3 d = vsub(J, vadd(g_site, v3(off[h == 0 ? 0 : 2], 0, 0)));
+                memset(&g[h], 0, sizeof g[h]);
+                g[h].dx = -ASK_SCALE * d.x; g[h].dy = -ASK_SCALE * d.y; g[h].dz = ASK_SCALE * d.z;
+                g[h].open = h == 0 ? w.drv_grip : w.grs_grip;
+            }
             else g[h] = suture_gesture(h == 0, t_prog);
         }
         /* lunar link: what the robot executes now was commanded 2.6 s ago */
@@ -164,6 +262,7 @@ void *control_thread(void *arg)
             double *gv = &g[h].dx;
             for (int k = 0; k < 7; k++) gv[k] = ask_biquad(&filt[h][k], gv[k]);
             vec3 want = vadd(vadd(g_site, v3(off[a], 0, 0)), v3(-g[h].dx / ASK_SCALE, -g[h].dy / ASK_SCALE, g[h].dz / ASK_SCALE));
+            if (program == 3) want = tip_from_jaw(g_trocar[a].R, want);   /* jaws, not the wrist base, on the target */
             if (teleop) {
                 vec3 d = vsub(want, tgt[a]);
                 double n = vnorm(d);
@@ -180,7 +279,10 @@ void *control_thread(void *arg)
             }
         }
         /* camera: aims between the two tips with an 8 mm pan, tip 45 mm short of the field */
-        {
+        if (program == 3) {   /* endoscope fixed on the wound, 50 mm away */
+            ask_ik(1, v3(0, -220, 911), sp.q_cmd[1]);
+            sp.q_cmd[1][J_INSERT] = fmax(0, sp.q_cmd[1][J_INSERT] - W_CAM_STANDOFF);
+        } else {
             vec3 mid = vscale(vadd(tgt[0], tgt[2]), 0.5);
             mid.x += 8 * sin(2 * M_PI * t_prog / T_GESTURE) * (program ? 1 : 0);
             vec3 cam_aim = mid;
@@ -233,6 +335,7 @@ void *control_thread(void *arg)
         if (c3 > c2) g_snap.ipc_sup_us = (double)(c3 - c2) * 1e6 / cps;
         g_snap.hb_seq = hb.seq;
         g_snap.tip_speed = vtip;
+        g_snap.t_prog = t_prog;
         memcpy(g_snap.q, meas.q, sizeof g_snap.q);
         memcpy(g_snap.tension, meas.tension, sizeof g_snap.tension);
         for (int a = 0; a < ASK_NARMS; a++) {

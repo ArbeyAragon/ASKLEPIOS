@@ -68,7 +68,7 @@ enum {
     CMD_RESET,          /* manual re-arm after SAFE STOP */
     CMD_FAULT,          /* arg = fault bit to toggle */
     CMD_CLEAR_FAULTS,
-    CMD_PROGRAM,        /* arg = surgeon program 0 hold, 1 suture, 2 explore */
+    CMD_PROGRAM,        /* arg = program: 0 hold, 1 OR suture, 2 lunar, 3 wound closure */
 };
 
 typedef struct {
@@ -128,6 +128,8 @@ typedef struct {
     char reason[64];
     uint32_t faults;
     int presence, clutch, program;
+    int program_seq;              /* bumped by every CMD_PROGRAM: restarts the program */
+    double t_prog;                /* program time (s), advances only in TELEOP */
     double q[ASK_NARMS][ASK_NJ];
     double tip[ASK_NARMS][3];
     double master[2][4];          /* console hand x,y,z,grip (unscaled) */

@@ -43,9 +43,10 @@ function checkPose(q, label) {
   }
 }
 
-for (const program of [1, 2]) {
+for (const program of [1, 2, 3]) {
   sim.command(8, program);
-  for (let ms = 0; ms < 22000; ms++) {
+  const span = program === 3 ? 56000 : 22000;   // program 3: the full 3-stitch wound closure cycle
+  for (let ms = 0; ms < span; ms++) {
     sim.step(true);
     if (ms % 25 === 0) checkPose(sim.q, `program ${program} t=${(ms / 1000).toFixed(2)}s`);
   }

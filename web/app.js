@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { OrbitControls } from './vendor/OrbitControls.js';
 import { BrowserController, STATES, CMD, vec as V } from './sim.js';
 import { shoulderOf, armParts, yawBack, BEAM_Z } from './armgeom.js';
+import { woundTask, W as WOUND, STEPS, nPoint, tailEnd, knotPoint, needleCentre, holdPoint } from './wound.js';
 
 const $ = (id) => document.getElementById(id);
 const MM = 0.001;
@@ -134,6 +135,34 @@ dome.scale.set(0.2, 0.17, 0.19); dome.position.set(0, -0.15, 0.81); dome.castSha
 // suture pad with incision at S = (0, -220, 910)
 const pad = box(90, 70, 14, M.tissue, 0, -220, 903, env);
 const incision = box(40, 1.2, 1, new THREE.MeshBasicMaterial({ color: 0x3a0000 }), 0, -220, 910.5, env);
+// suture-training skin pad (program 3): skin over a fat layer, with an open wound along x
+const skinPad = new THREE.Group(); env.add(skinPad);
+box(72, 56, 9, new THREE.MeshStandardMaterial({ color: 0xf2d27a, roughness: 0.8 }), 0, -220, 901.5, skinPad);
+box(72, 56, 3, new THREE.MeshStandardMaterial({ color: 0xc98a6c, roughness: 0.75 }), 0, -220, 908.5, skinPad);
+const woundN = 64, woundHalf = 9;
+const mkStrip = (color, z) => {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array((woundN + 1) * 2 * 3), 3));
+  const idx = []; for (let i = 0; i < woundN; i++) { const a = 2 * i; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+  g.setIndex(idx);
+  const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color, roughness: 0.5, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 }));
+  m.userData.z = z; m.frustumCulled = false; skinPad.add(m); return m;
+};
+const woundEdge = mkStrip(0xb0303c, 910.05), woundGap = mkStrip(0x3a0006, 910.1);
+function setWound(closed) {
+  for (const [m, wmul] of [[woundEdge, 1.9], [woundGap, 1]]) {
+    const pos = m.geometry.attributes.position.array;
+    for (let i = 0; i <= woundN; i++) {
+      const x = -woundHalf + (2 * woundHalf * i) / woundN;
+      let w = 2.6 * Math.sqrt(Math.max(0, 1 - (x / woundHalf) ** 2));
+      WOUND.XS.forEach((xs, k) => { w *= 1 - 0.88 * closed[k] * Math.exp(-(((x - xs) / 2.4) ** 2)); });
+      w = Math.max(w * wmul, wmul > 1 ? 0.35 : 0.12);
+      pos.set([x * MM, (-220 - w / 2) * MM, m.userData.z * MM, x * MM, (-220 + w / 2) * MM, m.userData.z * MM], i * 6);
+    }
+    m.geometry.attributes.position.needsUpdate = true; m.geometry.computeVertexNormals();
+  }
+}
+setWound([0, 0, 0]);
 // trocar cannulas
 // patient-side cart (deck at +Y), column, boom and crossbeam
 box(800, 800, 120, M.white, 0, 1400, 140, env);
@@ -148,6 +177,17 @@ box(30, 300, 140, M.screen, 275, 0, 1200, consoleG);
 box(260, 760, 40, M.dark, 300, 0, 745, consoleG);
 const masters = [0, 1].map((h) => { const s = mesh(new THREE.SphereGeometry(0.022, 20, 12), M.teal, consoleG); s.userData.base = [430, h === 0 ? -170 : 170, 900]; return s; });
 box(200, 600, 40, M.dark, 380, 0, 30, consoleG);
+// the surgeon, seated, looking into the stereo viewer, hands on the masters
+const scrubs = new THREE.MeshStandardMaterial({ color: 0x2f6fa0, roughness: 0.85 });
+const surgeon = new THREE.Group(); consoleG.add(surgeon);
+box(420, 420, 60, M.dark, 760, 0, 470, surgeon);                       // seat
+box(60, 420, 420, M.dark, 960, 0, 700, surgeon);                       // backrest
+const sTorso = mesh(new THREE.CapsuleGeometry(0.15, 0.32, 8, 16), scrubs, surgeon); sTorso.position.set(0.78, 0, 0.86);
+sTorso.rotation.order = 'YXZ'; sTorso.rotation.x = Math.PI / 2; sTorso.rotation.y = -0.45;   // upright, leaning into the viewer
+const sHead = mesh(new THREE.SphereGeometry(0.095, 24, 16), M.skin, surgeon); sHead.position.set(0.55, 0, 1.18);
+const sCap = mesh(new THREE.SphereGeometry(0.1, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x46e3a8, roughness: 0.8 }), surgeon); sCap.position.set(0.55, 0, 1.195);
+[-1, 1].forEach((sy) => { box(380, 120, 110, scrubs, 640, sy * 110, 520, surgeon); box(110, 110, 420, scrubs, 470, sy * 110, 280, surgeon); });
+const sArms = [0, 1].map(() => ({ up: mesh(unitCyl, scrubs, surgeon), fo: mesh(unitCyl, M.skin, surgeon) }));
 
 // stars for the lunar hospital program
 const stars = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(Array.from({ length: 3000 }, () => (Math.random() - 0.5) * 40), 3)),
@@ -156,12 +196,72 @@ stars.visible = false; scene.add(stars);
 const lunarDome = mesh(new THREE.SphereGeometry(5.2, 48, 24, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x8f969a, roughness: 1, side: THREE.BackSide, transparent: true, opacity: 0.25 }));
 lunarDome.rotation.x = Math.PI / 2; lunarDome.visible = false;
 
+// ---------------------------------------------------------------- EndoWrist-style instrument tips (mm, along +y)
+// clevis wrist (pitch) -> distal clevis (yaw) -> two jaws on a pin. Needle driver: short stout serrated jaws;
+// grasper: longer, slimmer fenestrated jaws (Cadiere style). Grip point 26 mm from the shaft tip (W.JAW).
+const tipSteel = new THREE.MeshStandardMaterial({ color: 0xc9d1d6, roughness: 0.22, metalness: 1.0 });
+const tipDark = new THREE.MeshStandardMaterial({ color: 0x3a4248, roughness: 0.4, metalness: 0.6 });
+function jawGeometry(kind, side) {
+  // profile in (x = thickness, y = length); inner (gripping) face on x = 0
+  const L = 12, sh = new THREE.Shape();
+  const t0 = kind === 'driver' ? 2.1 : 1.7, t1 = kind === 'driver' ? 1.3 : 0.7;
+  sh.moveTo(0, -1.2); sh.lineTo(t0, -1.2); sh.lineTo(t0, 2);
+  sh.quadraticCurveTo(t0, L - 2, t1, L - 0.6); sh.quadraticCurveTo(t1 * 0.6, L + 0.2, 0, L);
+  sh.lineTo(0, -1.2);
+  const width = kind === 'driver' ? 3.4 : 2.8;
+  const g = new THREE.ExtrudeGeometry(sh, { depth: width, bevelEnabled: true, bevelThickness: 0.25, bevelSize: 0.2, bevelSegments: 2, curveSegments: 10 });
+  g.translate(0, 0, -width / 2);
+  if (side < 0) g.scale(-1, 1, 1);
+  g.scale(MM, MM, MM);
+  return g;
+}
+function makeInstrument(wrist, kind) {
+  const jm = new THREE.MeshStandardMaterial({ color: kind === 'driver' ? 0xa9d8ea : 0xe8d3a6, roughness: 0.25, metalness: 0.95,
+    emissive: kind === 'driver' ? 0x08303e : 0x3a2806, emissiveIntensity: 0.45 });
+  const cyl = (r, h, m, y, parent, rx = 0, rz = 0) => { const c = new THREE.Mesh(new THREE.CylinderGeometry(r * MM, r * MM, h * MM, 20), m); c.position.y = y * MM; c.rotation.set(rx, 0, rz); parent.add(c); return c; };
+  const bx = (w, h, d, x, y, z, m, parent) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w * MM, h * MM, d * MM), m); b.position.set(x * MM, y * MM, z * MM); parent.add(b); return b; };
+  // proximal clevis: collar + two fork plates + pitch pin (axis x)
+  cyl(4, 3, tipDark, 1.5, wrist);
+  [-1, 1].forEach((sx) => bx(1.3, 7, 6.4, sx * 2.7, 6, 0, tipSteel, wrist));
+  cyl(1.1, 7.2, tipSteel, 8, wrist, 0, Math.PI / 2);
+  // distal link: pulley drum on the pitch pin, body, yaw clevis
+  const w2 = new THREE.Group(); w2.position.y = 9 * MM; wrist.add(w2);
+  const drum = cyl(3.1, 4, tipSteel, -1, w2, 0, Math.PI / 2);
+  cyl(3.3, 5, tipDark, 3, w2);
+  [-1, 1].forEach((sz) => bx(6, 5, 1.2, 0, 7.5, sz * 2.3, tipSteel, w2));
+  cyl(0.9, 5.6, tipSteel, 9, w2, Math.PI / 2, 0);            // jaw pivot pin (axis z)
+  // tendon lines on the drum (nitinol)
+  [-1, 1].forEach((sx) => bx(0.25, 6, 0.25, sx * 3.2, 1.5, 0, new THREE.MeshStandardMaterial({ color: 0x9aa0a6, metalness: 1, roughness: 0.3 }), w2));
+  const jaws = [-1, 1].map((side) => {
+    const j = new THREE.Group(); j.position.y = 9 * MM; w2.add(j);
+    const jaw = new THREE.Mesh(jawGeometry(kind, side), jm); j.add(jaw);
+    if (kind === 'driver') {        // cross-hatched carbide insert on the gripping face
+      for (let k = 0; k < 9; k++) bx(0.35, 0.35, 3.0, side * 0.12, 1.6 + k * 1.05, 0, tipDark, j);
+    } else {                        // fenestration (window) in the grasper jaw
+      bx(0.9, 6.2, 1.2, side * 0.9, 6.2, 0, new THREE.MeshBasicMaterial({ color: 0x1a1210 }), j);
+      for (let k = 0; k < 7; k++) bx(0.3, 0.3, 2.6, side * 0.1, 1.4 + k * 1.5, 0, tipDark, j);
+    }
+    return j;
+  });
+  void drum;
+  let needle = null;
+  if (kind === 'driver') {   // curved needle used by the OR-suture / lunar programs (program 3 draws its own)
+    needle = new THREE.Mesh(new THREE.TorusGeometry(6 * MM, 0.45 * MM, 8, 32, Math.PI * 1.1), M.steel);
+    needle.position.set(0, 17 * MM, 0); needle.rotation.set(0, Math.PI / 2, 0); w2.add(needle);
+  }
+  return { w2, jaws, needle };
+}
+
 // ---------------------------------------------------------------- arms (geometry shared with the collision checker)
 let GEO = null;
 const arms = [];
 const cartG = new THREE.Group(); scene.add(cartG);
 function buildArms(geo) {
-  arms.forEach((a) => a.g.removeFromParent()); arms.length = 0;
+  arms.forEach((a) => {
+    a.g.traverse((o) => { if (o.geometry && o.geometry !== unitBox && o.geometry !== unitCyl) o.geometry.dispose(); if (o.material && !Object.values(M).includes(o.material)) o.material.dispose(); });
+    a.g.removeFromParent();
+  });
+  arms.length = 0;
   cartG.clear();
   const Ps = geo.trocars.map((tr, i) => shoulderOf(tr, i));
   const beamY = Ps.reduce((s, p, i) => s + yawBack(p, geo.trocars[i].R)[1], 0) / 3;
@@ -179,18 +279,8 @@ function buildArms(geo) {
     meshes.stripe = mesh(unitBox, M.teal, g);
     const wrist = new THREE.Group(); g.add(wrist);
     const tool = { wrist };
-    if (i !== 1) {
-      const link = new THREE.Mesh(new THREE.CylinderGeometry(4 * MM, 4 * MM, 9 * MM, 16), M.jaw); link.position.y = 4.5 * MM; wrist.add(link);
-      const w2 = new THREE.Group(); w2.position.y = 9 * MM; wrist.add(w2);
-      const link2 = new THREE.Mesh(new THREE.CylinderGeometry(3.5 * MM, 3.5 * MM, 9 * MM, 16), M.jaw); link2.position.y = 4.5 * MM; w2.add(link2);
-      const jawGeo = new THREE.BoxGeometry(2.2 * MM, 12 * MM, 1.6 * MM); jawGeo.translate(0, 6 * MM, 0);
-      const jaws = [0, 1].map(() => { const j = new THREE.Group(); j.position.y = 9 * MM; w2.add(j); j.add(new THREE.Mesh(jawGeo, M.jaw)); return j; });
-      Object.assign(tool, { w2, jaws });
-      if (i === 0) {
-        const needle = new THREE.Mesh(new THREE.TorusGeometry(6 * MM, 0.45 * MM, 8, 32, Math.PI * 1.1), M.steel);
-        needle.position.set(0, 11 * MM, 0); needle.rotation.set(0, Math.PI / 2, 0); w2.add(needle); tool.needle = needle;
-      }
-    } else {
+    if (i !== 1) Object.assign(tool, makeInstrument(wrist, i === 0 ? 'driver' : 'grasper'));
+    else {
       [-2.25, 2.25].forEach((dx) => { const l = new THREE.Mesh(new THREE.CircleGeometry(1.6 * MM, 16), new THREE.MeshBasicMaterial({ color: 0x113355 })); l.position.set(dx * MM, 0.2 * MM, 0); l.rotation.x = -Math.PI / 2; wrist.add(l); });
     }
     arms.push({ i, g, tr, P, meshes, tool });
@@ -211,7 +301,6 @@ function poseArm(arm, q) {
   if (tool.w2) {
     tool.wrist.rotateZ(q[5]); tool.w2.rotation.set(q[6], 0, 0);
     tool.jaws[0].rotation.z = q[7] / 2; tool.jaws[1].rotation.z = -q[7] / 2;
-    if (tool.needle) tool.needle.visible = q[7] < 12 * DEG;
   }
   return { tip, u };
 }
@@ -230,6 +319,90 @@ function addStitch() {
   scene.add(s); stitches.push(s);
   if (stitches.length > 8) stitches.shift().removeFromParent();
   $('k_stitch').textContent = stitchCount;
+}
+
+// ---------------------------------------------------------------- wound closure visuals (program 3)
+const sutureMat = new THREE.MeshStandardMaterial({ color: 0x8b5cf6, roughness: 0.45, emissive: 0x2a1060, emissiveIntensity: 0.5 });
+const needleG = new THREE.Group(); scene.add(needleG); needleG.matrixAutoUpdate = false;
+const needleM = new THREE.Mesh(new THREE.TorusGeometry(WOUND.RN * MM, 0.42 * MM, 8, 48, Math.PI), M.steel); needleG.add(needleM);
+const needleTip = new THREE.Mesh(new THREE.ConeGeometry(0.42 * MM, 1.6 * MM, 8), M.steel); needleM.add(needleTip);
+let threadMesh = null;
+const stitchG = new THREE.Group(); scene.add(stitchG);
+const knotBlob = new THREE.Mesh(new THREE.SphereGeometry(0.9 * MM, 12, 8), sutureMat); scene.add(knotBlob);
+let stitchesShown = -1;
+const P3 = (a) => new THREE.Vector3(a[0] * MM, a[1] * MM, a[2] * MM);
+const lift = (p, dz) => [p[0], p[1], p[2] + dz];
+function tube(points, r = 0.3, seg = 96) {
+  const curve = new THREE.CatmullRomCurve3(points.map(P3), false, 'centripetal');
+  return new THREE.TubeGeometry(curve, seg, r * MM, 6, false);
+}
+function stitchMesh(k) {
+  const C = needleCentre(k), X = nPoint(C, WOUND.AX), K = knotPoint(k);
+  const g = new THREE.Group();
+  g.add(new THREE.Mesh(tube([lift(X, 0.2), [X[0], -220, 911.0], lift(K, 0.2)], 0.3, 24), sutureMat));
+  g.add(new THREE.Mesh(tube([K, [K[0] - 1.0, K[1] - 1.5, 910.8]], 0.3, 6), sutureMat));
+  g.add(new THREE.Mesh(tube([K, [K[0] + 1.1, K[1] - 1.6, 910.8]], 0.3, 6), sutureMat));
+  const b = new THREE.Mesh(new THREE.SphereGeometry(0.9 * MM, 12, 8), sutureMat); b.position.copy(P3(K)); g.add(b);
+  return g;
+}
+function showStitches(n) {
+  if (n === stitchesShown) return;
+  stitchG.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
+  stitchG.clear(); for (let k = 0; k < n; k++) stitchG.add(stitchMesh(k));
+  stitchesShown = n;
+}
+const stepList = $('st_list');
+STEPS.forEach((t) => { const li = document.createElement('li'); li.textContent = t; stepList.appendChild(li); });
+function underArc(C, a0, a1) { const pts = []; const n = Math.max(2, Math.ceil(Math.abs(a1 - a0) / (12 * DEG))); for (let i = 0; i <= n; i++) pts.push(nPoint(C, a0 + ((a1 - a0) * i) / n)); return pts; }
+function drawWound(s, poses) {
+  const w = woundTask(Math.max(0, (s.tprog ?? 0) - 0.06));
+  // jaw grip points as actually measured (joint telemetry -> forward kinematics)
+  const jaw = [0, 2].map((a) => V.add(poses[a].tip, V.sc(V.unit(poses[a].u), WOUND.JAW)));
+  const hp = holdPoint(w.needle.holder, w.needle.c, w.needle.a);
+  const glue = V.sub(jaw[w.needle.holder], hp);       // keep the needle in the jaws that hold it
+  const nc = V.add(w.needle.c, glue), a = w.needle.a;
+  // needle: half circle in the y-z plane, spanning [a - 180, a]; local x -> world y, local y -> world z
+  const rot = new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(1, 0, 0));
+  needleG.matrix.copy(rot).setPosition(P3(nc)); needleG.visible = true;
+  needleM.rotation.z = a - Math.PI;
+  needleTip.position.set(WOUND.RN * MM * Math.cos(Math.PI), WOUND.RN * MM * Math.sin(Math.PI), 0); needleTip.rotation.z = Math.PI;
+  const ntail = nPoint(nc, a - Math.PI);
+  // thread
+  const k = w.k, tau = w.tau, C = needleCentre(k), E = nPoint(C, WOUND.AE), X = nPoint(C, WOUND.AX), K = knotPoint(k);
+  let pts = null;
+  const hang = (from, to) => [from, [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2, Math.max(910.6, (from[2] + to[2]) / 2 - 3)], to];
+  if (w.done) pts = null;
+  else if (tau < 2 || tau >= 14) pts = hang(tailEnd(tau < 2 ? k : w.kn), ntail);
+  else {
+    const T0 = tau >= 11.8 ? jaw[0] : tailEnd(k);
+    const ta = a - Math.PI;
+    if (tau < 12) {
+      if (ta < WOUND.AE) pts = [T0, lift(E, 0.4), ntail];
+      else if (ta < WOUND.AX) pts = [T0, lift(E, 0.4), ...underArc(C, WOUND.AE, ta).slice(1), ntail];
+      else {
+        pts = [T0, lift(E, 0.4), ...underArc(C, WOUND.AE, WOUND.AX).slice(1, -1), lift(X, 0.4)];
+        if (tau >= 9.4) {          // wraps around the driver's jaws
+          const turns = Math.min(2, w.wrap.phi / (2 * Math.PI)), c = jaw[0];
+          const e = V.unit(V.sub(ntail, X)), b1 = V.unit(V.cross(e, [0, 0, 1])), b2 = V.cross(e, b1);
+          const n = Math.ceil(turns * 10);
+          for (let i = 0; i <= n; i++) { const ph = (i / 10) * 2 * Math.PI; pts.push(V.add(c, V.add(V.add(V.sc(b1, 1.6 * Math.cos(ph)), V.sc(b2, 1.6 * Math.sin(ph))), V.sc(e, (i / 10 - 1) * 0.8)))); }
+        }
+        pts.push(ntail);
+      }
+    } else {                       // cinch: short end (driver) -> knot -> E ... X -> over the wound -> knot -> long end (grasper)
+      const kp = w.knot, Kk = lift(K, 0.4 + (1 - kp) * 4);
+      pts = [jaw[0], Kk, lift(E, 0.3), ...underArc(C, WOUND.AE, WOUND.AX).slice(1, -1), lift(X, 0.3), [X[0], -220, 911 + (1 - kp) * 5], lift(Kk, 0.2), ntail];
+    }
+  }
+  if (threadMesh) { threadMesh.geometry.dispose(); threadMesh.removeFromParent(); threadMesh = null; }
+  if (pts) { threadMesh = new THREE.Mesh(tube(pts, 0.28, 160), sutureMat); threadMesh.frustumCulled = false; scene.add(threadMesh); }
+  knotBlob.visible = !w.done && tau >= 12 && tau < 14; knotBlob.position.copy(P3(lift(K, 0.4 + (1 - w.knot) * 4))); knotBlob.scale.setScalar(0.4 + 0.6 * w.knot);
+  showStitches(w.done ? 3 : tau >= 14 ? k + 1 : k);
+  setWound(w.closed);
+  // step panel
+  $('st_count').textContent = w.done ? 'wound closed · 3 / 3' : `stitch ${k + 1} / 3`;
+  [...stepList.children].forEach((li, i) => { li.className = w.done || i < w.step ? 'done' : i === w.step ? 'on' : ''; });
+  $('k_stitch').textContent = w.done ? 3 : tau >= 14 ? k + 1 : k;
 }
 
 // ---------------------------------------------------------------- data source
@@ -273,6 +446,7 @@ const tEl = $('tendons');
 const tBars = [];
 for (let i = 0; i < 8; i++) { if (i === 4) { const g = document.createElement('div'); g.className = 'gap'; tEl.appendChild(g); } const d = document.createElement('div'); d.innerHTML = '<span></span><i></i>'; tEl.appendChild(d); tBars.push(d); }
 const progHints = {
+  3: 'A simple, complete task on a skin suture pad: three interrupted stitches. Arm 1 drives a 7 mm curved needle through both wound edges about its own centre, arm 3 takes the tip and pulls the thread, then an instrument tie and knot. The controller drives the jaws to every point; the endoscope shows the surgeon\'s view.',
   1: 'Suture gesture from the CET-QUIR console: the needle driver (right hand) draws the needle arc while the grasper (left) holds tissue. 3:1 scaling about each trocar\'s remote centre of motion.',
   2: 'CET-QUIR in the ASAC lunar hospital: the same suture tele-operated from Earth through a 2.6 s one-way link. The controller runs a delay line and a supervised 20 mm/s tip limit.',
   0: 'Instruments hold position; the loop, watchdog and supervisor keep running.',
@@ -341,7 +515,7 @@ function updateUI(s) {
   stList.querySelectorAll('li').forEach((li) => li.classList.toggle('on', li.dataset.s === s.state));
   $('p_state').textContent = s.state.replace('_', ' ');
   $('p_state').parentElement.className = 'statebox ' + s.state;
-  $('p_proc').textContent = ['Hold position', 'Laparoscopic suture', 'Lunar tele-suture (2.6 s)'][s.program] || '—';
+  $('p_proc').textContent = ['Hold position', 'Laparoscopic suture', 'Lunar tele-suture (2.6 s)', 'Wound closure · 3 stitches'][s.program] || '—';
   const el = Math.floor(s.t); $('p_elapsed').textContent = `${String(Math.floor(el / 60)).padStart(2, '0')}:${String(el % 60).padStart(2, '0')}`;
   waves.loop.push(s.loop.last); waves.ipc.push(live ? s.ipc.joints : 0); waves.speed.push(s.tip_speed);
   $('reason').textContent = s.reason;
@@ -378,7 +552,9 @@ window.asklepios = {
   send, CMD, caption(t) { const c = $('caption'); c.textContent = t || ''; c.classList.toggle('show', !!t); },
   view(p, t, dur = 1.5) { camAnim = { from: cam.position.clone(), to: new THREE.Vector3(...p), tf: controls.target.clone(), tt: new THREE.Vector3(...t), t0: performance.now(), dur: dur * 1000 }; },
   state: () => state, live: () => live,
+  layout(mode) { endoMain = mode === 'endo'; },
 };
+let endoMain = false;
 let camAnim = null;
 
 // ---------------------------------------------------------------- loop
@@ -403,27 +579,58 @@ function frame() {
     endo = poses[1];
     // masters at the console move unscaled (3x the instrument motion)
     masters.forEach((m, h) => { const b = m.userData.base, g = state.master[h]; m.position.set((b[0] + g[1]) * MM, (b[1] - g[0]) * MM, (b[2] + g[2]) * MM); });
+    const p3 = state.program === 3;
+    needleG.visible = p3; stitchG.visible = p3; skinPad.visible = p3; pad.visible = incision.visible = !p3; trail.visible = !p3;
+    if (threadMesh) threadMesh.visible = p3;
+    knotBlob.visible = false;
+    stitches.forEach((m) => { m.visible = !p3; });
+    $('steps').classList.toggle('show', p3);
+    arms.forEach((a) => { if (a.tool.needle) a.tool.needle.visible = !p3 && state.q[a.i][7] < 12 * DEG; });
+    M.phantom.opacity = p3 ? 0.07 : 0.18;
+    endoLight.intensity = p3 ? 0.35 : 0.25;
+    if (p3) drawWound(state, poses);
+    // surgeon's arms follow the master handles
+    masters.forEach((m, h) => {
+      const sh = new THREE.Vector3(0.67, h === 0 ? -0.19 : 0.19, 1.06), hand = m.position.clone();
+      const el = sh.clone().add(hand).multiplyScalar(0.5).add(new THREE.Vector3(0.06, (h === 0 ? -1 : 1) * 0.06, -0.14));
+      const toMM = (v) => [v.x / MM, v.y / MM, v.z / MM];
+      setCyl(sArms[h].up, toMM(sh), toMM(el), 45); setCyl(sArms[h].fo, toMM(el), toMM(hand), 32);
+    });
     // thread trail from the needle driver
     const t = poses[0].tip;
     trailPos.copyWithin(0, 3); trailPos.set([t[0] * MM, t[1] * MM, t[2] * MM], (trailN - 1) * 3);
     if (trailCount < trailN) { for (let i = 0; i < trailN - 1 - trailCount; i++) trailPos.set([t[0] * MM, t[1] * MM, t[2] * MM], i * 3); trailCount = trailN; }
     trail.geometry.attributes.position.needsUpdate = true;
     const closed = state.q[0][7] < 8 * DEG;
-    if (wasClosed && !closed && state.state === 'TELEOP') addStitch();
+    if (wasClosed && !closed && state.state === 'TELEOP' && !p3) addStitch();
     wasClosed = closed;
     updateUI(state);
   }
   const W = innerWidth, H = innerHeight;
-  renderer.setViewport(0, 0, W, H); renderer.setScissor(0, 0, W, H); renderer.render(scene, cam);
-  // endoscope view: from the camera-arm tip along its shaft
   const ee = $('endo').getBoundingClientRect();
-  if (endo && !(state.faults & 8)) {
+  const video = endo && !(state.faults & 8);
+  if (video) {   // endoscope: from the camera-arm tip along its shaft
     const p = tv(endo.tip), d = tv(endo.u).normalize();
-    endoCam.position.copy(p); endoCam.lookAt(p.clone().add(d)); endoCam.aspect = ee.width / ee.height; endoCam.updateProjectionMatrix();
+    endoCam.position.copy(p); endoCam.lookAt(p.clone().add(d));
+    endoCam.fov = state.program === 3 ? 44 : 70;
     endoLight.position.copy(p);
+  }
+  const renderEndo = (x, y, w, h) => {
+    endoCam.aspect = w / h; endoCam.updateProjectionMatrix();
     const fogSave = scene.fog; scene.fog = null;
-    renderer.setViewport(ee.left, H - ee.bottom, ee.width, ee.height); renderer.setScissor(ee.left, H - ee.bottom, ee.width, ee.height);
-    renderer.render(scene, endoCam); scene.fog = fogSave;
+    renderer.setViewport(x, y, w, h); renderer.setScissor(x, y, w, h); renderer.render(scene, endoCam); scene.fog = fogSave;
+  };
+  const renderOR = (x, y, w, h) => { cam.aspect = w / h; cam.updateProjectionMatrix(); renderer.setViewport(x, y, w, h); renderer.setScissor(x, y, w, h); renderer.render(scene, cam); };
+  const endoEff = endoMain && video;
+  document.body.classList.toggle('endomain', endoEff);
+  const lbl = document.querySelector('.endolabel').lastChild, want = endoEff ? 'OPERATING ROOM · arms 1-3' : 'ENDOSCOPE · ARM 2 · 60 fps';
+  if (lbl.textContent !== want) lbl.textContent = want;
+  if (endoEff) {
+    renderEndo(0, 0, W, H);
+    renderOR(ee.left, H - ee.bottom, ee.width, ee.height);
+  } else {
+    renderOR(0, 0, W, H);
+    if (video) renderEndo(ee.left, H - ee.bottom, ee.width, ee.height);
   }
 }
 frame();

@@ -51,19 +51,36 @@ async function scene(id, body) {
   const left = end - Date.now();
   if (left > 0) await sleep(left);
 }
-await scene('overview', async () => { await view([-1.9, -2.3, 2.0], [0, -0.25, 1.2], 6); await sleep(6200); await shot('01-overview'); await view([2.1, -1.5, 1.85], [0, -0.3, 1.15], 8); await sleep(8200); await shot('02-arms'); });
-await scene('suture', async () => { await view([0.42, -0.36, 1.1], [0, -0.21, 0.925], 3); await sleep(6500); await shot('03-suture-closeup'); await view([-0.4, -0.38, 1.08], [0, -0.21, 0.925], 6); });
+const tprog = () => A(() => window.asklepios.state().tprog);
+const untilT = (t) => page.waitForFunction((t) => window.asklepios.state().tprog >= t, { timeout: 90000, polling: 10 }, t);
+async function callout(id, t) { await untilT(t); marks.push({ id, t: (Date.now() - t0) / 1000 }); await caption(cap[id]); }
+const CLOSE = [[0.06, -0.30, 0.97], [0, -0.222, 0.912]];
+await send(C.PROGRAM, 1);
+await scene('overview', async () => { await view([-1.9, -2.3, 2.0], [0, -0.25, 1.2], 5); await sleep(5200); await shot('01-overview'); await view([2.1, -1.5, 1.85], [0, -0.3, 1.15], 7); await sleep(7200); await shot('02-arms'); });
+await scene('console', async () => { await view([-0.9, -2.9, 2.3], [-1.5, -0.15, 0.95], 4); await sleep(9000); await shot('03-console'); await view([-1.75, -1.35, 1.55], [-2.3, -0.15, 0.95], 7); });
+// wound closure: restart program 3 so its clock starts at 0 with the narration
+marks.push({ id: 'w_intro', t: (Date.now() - t0) / 1000 }); await caption(cap.w_intro);
+await send(C.PROGRAM, 3);
+await view([0.5, -0.9, 1.45], [0, -0.22, 0.95], 4); await sleep(4200); await view(...CLOSE, 5);
+const ST = ['st_load', 'st_bite', 'st_grasp', 'st_pull', 'st_wrap', 'st_cinch', 'st_cut'], STT = [0, 2, 5, 6.5, 9, 12, 14];
+for (let i = 0; i < 7; i++) { await callout(ST[i], 16 + STT[i]); if (i === 1) { await sleep(1800); await shot('04-wound-bite'); } if (i === 4) { await sleep(1500); await shot('05-wound-tie'); } }
+await callout('w_ctrl', 32);
+await view([0.5, -0.9, 1.45], [0, -0.22, 0.95], 3); await sleep(5000);
+await view([0.075, -0.205, 0.955], [0, -0.222, 0.912], 4);
+await untilT(46.5); await view([0.012, -0.262, 0.985], [0, -0.221, 0.911], 2.5);
+await callout('w_done', 48.6); await sleep(2500); await shot('06-wound-closed');
+await sleep((dur.w_done + 0.6) * 1000 - 2500);
 await scene('ipc', async () => { await view([1.6, -1.6, 1.75], [0, -0.35, 1.2], 3); });
-await scene('hang', async () => { await sleep(2500); await send(C.FAULT, 1); await sleep(2500); await shot('04-safe-stop'); });
-await scene('tendon', async () => { await send(C.CLEAR); await send(C.RESET); await sleep(300); await send(C.POWER); await sleep(2600); await send(C.FAULT, 4); });
-await scene('video', async () => { await send(C.CLEAR); await send(C.RESET); await sleep(300); await send(C.POWER); await sleep(1400); await send(C.FAULT, 8); });
+await scene('hang', async () => { await sleep(2500); await send(C.FAULT, 1); await sleep(2500); await shot('07-safe-stop'); });
+await scene('tendon', async () => { await send(C.CLEAR); await send(C.RESET); await sleep(300); await send(C.POWER); await sleep(2400); await send(C.FAULT, 4); });
+await scene('video', async () => { await send(C.CLEAR); await send(C.RESET); await sleep(300); await send(C.POWER); await sleep(900); await send(C.FAULT, 8); });
 await scene('stress', async () => { await send(C.FAULT, 8); await sleep(400); await send(C.FAULT, 16); });
-await scene('lunar', async () => { await send(C.FAULT, 16); await send(C.PROGRAM, 2); await view([-2.6, -3.2, 2.6], [0, -0.1, 1.2], 4); await sleep(4600); await shot('05-lunar-hospital'); await view([0.42, -0.36, 1.1], [0, -0.21, 0.925], 4); });
+await scene('lunar', async () => { await send(C.FAULT, 16); await send(C.PROGRAM, 2); await view([-2.6, -3.2, 2.6], [0, -0.1, 1.2], 4); await sleep(4400); await shot('08-lunar-hospital'); });
 await scene('estop', async () => { await sleep(2500); await page.keyboard.press('Space'); });
 marks.push({ id: 'end', t: (Date.now() - t0) / 1000 });
 await caption('');
 await rec.stop();
-await send(C.RESET); await send(C.PROGRAM, 1);
+await send(C.RESET); await send(C.PROGRAM, 3);
 await recordTitle('#outro', 'outro.webm', dur.outro + 1.2);
 fs.writeFileSync(path.join(OUT, 'marks.json'), JSON.stringify(marks, null, 1));
 await browser.close();

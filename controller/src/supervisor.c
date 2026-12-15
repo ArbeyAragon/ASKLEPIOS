@@ -123,8 +123,10 @@ static void on_command(const ask_command_msg_t *c)
         s_faults = 0;
         break;
     case CMD_PROGRAM:
+        if (c->arg < 0 || c->arg > 3) break;      /* programs 0..3 only */
         pthread_mutex_lock(&g_snap.mtx);
         g_snap.program = c->arg;
+        g_snap.program_seq++;
         pthread_mutex_unlock(&g_snap.mtx);
         break;
     default: break;

@@ -9,7 +9,7 @@
 
 **Repository:** https://github.com/ArbeyAragon/ASKLEPIOS
 **Live twin (browser simulation):** https://arbeyaragon.github.io/ASKLEPIOS/
-**Video:** *(paste the YouTube link after uploading `media/video/ASKLEPIOS_demo.mp4`)*
+**Video:** https://youtu.be/7tyLlTHDxmY
 **Run it in one command:** `git clone https://github.com/ArbeyAragon/ASKLEPIOS.git && cd ASKLEPIOS && ./run.sh` (Linux/macOS/WSL; `./run.sh deploy <target-ip>` for a QNX 8.0 target)
 **Bill of materials:** `docs/BOM.md`: every part with AliExpress and alternative sources, cost and manufacturing process (≈ US$5.1k, ≈ US$5.8k with contingency)
 **README:** English (`README.md`) and Spanish (`README.es.md`)
@@ -35,16 +35,19 @@ ASKLEPIOS is the real-time controller for CET-QUIR on **QNX Neutrino 8.0**, plus
 - **A safety supervisor at the highest priority**, registered with `name_attach()`. It runs CET-QUIR's state machine (INIT → SELFTEST → STANDBY → READY → TELEOP ⇄ PAUSE → SAFE STOP) with a 20 ms heartbeat watchdog, dual-encoder plausibility, tendon-break detection, presence, clutch and video-OK inputs.
 - **An independent e-stop process** that finds the supervisor with `name_open()`. The stop path does not depend on the controller or the UI.
 - **Honest timing** measured with `ClockCycles()`: a loop-period histogram, RMS jitter, worst case, overruns, both IPC round trips and the fault-to-brake reaction time.
-- **Two simulated surgeries from the original project:**
+- **A complete wound closure, step by step (default program).** Three interrupted stitches on a skin suture pad: arm 1 (needle driver) bites through both wound edges with a half-circle needle of 7 mm radius, arm 3 (grasper) takes the tip and pulls the thread, then an instrument tie, cinch, cut and reload. A step panel follows the controller's own program clock, and the wound visibly closes stitch by stitch. The program only creates jaw targets; they go through the same filter, 3:1 scaling, speed limit and IK as the surgeon's hands, and the twin draws the needle in the jaws that the joint telemetry really reports.
+- **Two more simulated surgeries from the original project:**
   - the OR suture gesture (needle arc with the right hand, grasper with the left, camera tracking the field);
   - the lunar hospital tele-suture operated from Earth through a 2.6 s delay line in supervised mode.
 - **Fault injection from the twin:**
   - console hang, encoder mismatch and tendon break, each leading to SAFE STOP;
   - video loss, leading to PAUSE;
   - a CPU-stress button that starts busy threads at priority 8, to show the 1 kHz loop at priority 50 doesn't care.
-- **A collision-checked mechanism.** A clearance checker sweeps both surgeries using exactly the geometry the twin renders. The arms keep ≈ 67 mm apart, and the controller enforces the verified ±15° envelope.
+- **A collision-checked mechanism.** A clearance checker sweeps all three procedures using exactly the geometry the twin renders. The arms keep ≈ 65 mm apart, and the controller enforces the verified ±15° envelope.
 
 The twin is served **by the target itself** (`http://<qnx-target>:8080/`), from one low-priority thread with a dependency-free HTTP + WebSocket server. Its buttons become `MsgSend()` commands to the supervisor, so the UI has no back door to the robot.
+
+Architecture flow, sequence and state diagrams: `docs/ARCHITECTURE.md` (English) and `docs/ARQUITECTURA.md` (Spanish).
 
 ## How I built it
 

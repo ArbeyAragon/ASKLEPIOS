@@ -288,8 +288,8 @@ static size_t build_state(char *j, size_t cap)
     pthread_mutex_unlock(&g_snap.mtx);
     size_t n = 0;
 #define P(...) n += (size_t)snprintf(j + n, cap - n, __VA_ARGS__)
-    P("{\"type\":\"state\",\"t\":%.3f,\"state\":\"%s\",\"reason\":\"%s\",\"faults\":%u,\"presence\":%d,\"clutch\":%d,\"program\":%d,",
-      (double)s.ticks * 1e-3, ask_state_name(s.state), s.reason, s.faults, s.presence, s.clutch, s.program);
+    P("{\"type\":\"state\",\"t\":%.3f,\"tprog\":%.3f,\"state\":\"%s\",\"reason\":\"%s\",\"faults\":%u,\"presence\":%d,\"clutch\":%d,\"program\":%d,",
+      (double)s.ticks * 1e-3, s.t_prog, ask_state_name(s.state), s.reason, s.faults, s.presence, s.clutch, s.program);
     P("\"q\":[");
     for (int a = 0; a < ASK_NARMS; a++) {
         P("%s[", a ? "," : "");

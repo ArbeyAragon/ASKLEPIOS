@@ -62,17 +62,25 @@ cd ASKLEPIOS
 
 ### Vídeo de demostración
 
-[`media/video/ASKLEPIOS_demo.mp4`](media/video/ASKLEPIOS_demo.mp4) (2 min 18 s, narración en inglés): el CAD original de CET-QUIR, las dos cirugías simuladas, los tiempos de IPC, la inyección de fallos y la parada de emergencia.
+▶ **YouTube:** <https://youtu.be/7tyLlTHDxmY>
+
+[`media/video/ASKLEPIOS_demo.mp4`](media/video/ASKLEPIOS_demo.mp4) (2 min 55 s, narración en inglés): el CAD original de CET-QUIR, cómo usa el cirujano la consola, el cierre de herida paso a paso, los tiempos de IPC, la inyección de fallos, el hospital lunar y la parada de emergencia.
 
 | | |
 |---|---|
-| ![Brazos](media/screenshots/02-arms.png) | ![Primer plano de la sutura](media/screenshots/03-suture-closeup.png) |
-| ![Parada segura](media/screenshots/04-safe-stop.png) | ![Hospital lunar](media/screenshots/05-lunar-hospital.png) |
+| ![Cirujano en la consola](media/screenshots/03-console.png) | ![Paso 2: atravesar ambos bordes](media/screenshots/04-wound-bite.png) |
+| ![Paso 5: nudo instrumental](media/screenshots/05-wound-tie.png) | ![Herida cerrada](media/screenshots/06-wound-closed.png) |
+| ![Parada segura](media/screenshots/07-safe-stop.png) | ![Hospital lunar](media/screenshots/08-lunar-hospital.png) |
+
+## Diagramas de arquitectura
+
+Diagramas de flujo, secuencia y estados del controlador, la tecnología QNX que usa y cómo se conecta el gemelo: [docs/ARQUITECTURA.md](docs/ARQUITECTURA.md) ([English](docs/ARCHITECTURE.md)).
 
 ## Cirugías simuladas (de CET-QUIR)
 
 | Programa | Origen | Qué ocurre |
 |---|---|---|
+| **3 · Cierre de herida** (predeterminado) | `web/wound.js` y `wound_task()` en `controller/src/control.c` | Una tarea simple y completa, paso a paso: tres puntos simples sobre un pad de sutura de piel. El brazo 1 (portaagujas) atraviesa ambos bordes de la herida con una aguja curva semicircular de 7 mm de radio, el brazo 3 (pinza) toma la punta y tira del hilo, luego nudo instrumental; la herida se cierra punto a punto. Los objetivos de las mordazas pasan por el mismo filtro, escalado 3:1, límite de velocidad e IK que las manos del cirujano. |
 | **1 · Sutura en quirófano** | `original/cad-source/quir-quirofano.ts` y `_quir-consola.ts` (`gestoSutura`) | El gesto de sutura del cirujano, sin cambios: periodo de 8 s, embrague pulsado a 1,5 s, arco de la aguja con la mano derecha, pinza sujetando tejido con la izquierda, cámara siguiendo el campo con un barrido de 8 mm. Puntas a escala 3:1 alrededor de trocares en z = 1000 mm. Punto de sutura S = (0, −220, 910) mm. |
 | **2 · Hospital lunar** | `original/cad-source` (hospital lunar ASAC, brazos CET-QUIR) | El mismo procedimiento, teleoperado desde la Tierra con un **enlace de 2,6 s en un sentido** en modo supervisado. El controlador añade una línea de retardo de 2.600 muestras y baja el límite de punta a 20 mm/s. |
 | **0 · Mantener** | — | Los instrumentos mantienen la posición mientras el lazo, el watchdog y el supervisor siguen funcionando. |
@@ -189,7 +197,7 @@ Vienen del `DISENO.md` de CET-QUIR ([`original/docs/DISENO.md`](original/docs/DI
 ## Estado y notas de honestidad
 
 - Es un **diseño propuesto para una plataforma de investigación en banco y fantoma**. No es un dispositivo médico, nunca se ha usado en cirugías reales y no es para uso clínico (ver el aviso al principio).
-- **Brazos verificados contra colisiones:** `./run.sh test` (o `node tools/check-collisions.mjs`) recorre las dos cirugías (22 s cada una, cada 25 ms) y un barrido de ±15° del campo, con la misma geometría que dibuja el gemelo (`web/armgeom.js`). Reporta la holgura mínima entre brazos (≈ 67 mm), dentro de cada brazo (≈ 26 mm), con la viga y con los paños (≥ 20 mm), y falla ante cualquier interferencia. El controlador limita el cabeceo y la guiñada del RCM a esta envolvente verificada de ±15°; el rango mecánico es ±45° / ±60°.
+- **Brazos verificados contra colisiones:** `./run.sh test` (o `node tools/check-collisions.mjs`) recorre los tres programas (1 y 2 durante 22 s, el cierre de herida de 3 puntos durante 56 s, cada 25 ms) y un barrido de ±15° del campo, con la misma geometría que dibuja el gemelo (`web/armgeom.js`). Reporta la holgura mínima entre brazos (≈ 65 mm), dentro de cada brazo (≈ 26 mm), con la viga y con los paños (≥ 20 mm), y falla ante cualquier interferencia. El controlador limita el cabeceo y la guiñada del RCM a esta envolvente verificada de ±15°; el rango mecánico es ±45° / ±60°.
 - **Red:** el WebSocket del gemelo comprueba las cabeceras `Origin` y `Host` con coincidencia exacta (solo localhost, la IP del propio target o el gemelo de GitHub Pages, así que abre el gemelo por IP, no por nombre; esto también bloquea el DNS rebinding), valida el handshake y comprueba el rango de cada comando. No tiene inicio de sesión: ejecuta el target en una red de laboratorio de confianza, porque la interfaz puede rearmar el robot simulado.
 - El servidor de articulaciones es un modelo físico que sustituye a las placas CAN-FD del diseño CET-QUIR. En hardware se convierte en un gestor de recursos CAN-FD, y la interfaz de mensajes no cambia.
 - El controlador usa solo APIs documentadas de QNX 8.0 (IPC de Neutrino, pulsos, `timer_create`, `name_attach`/`name_open`, `ClockCycles`, hilos POSIX, `libsocket`). Los tiempos que muestra el gemelo vienen de la plataforma conectada; el gemelo siempre la nombra.

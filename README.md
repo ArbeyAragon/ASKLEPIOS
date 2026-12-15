@@ -62,17 +62,25 @@ cd ASKLEPIOS
 
 ### Demo video
 
-[`media/video/ASKLEPIOS_demo.mp4`](media/video/ASKLEPIOS_demo.mp4) (2 min 18 s): the heritage CAD of CET-QUIR, the two simulated surgeries, the IPC timing, fault injection and the e-stop.
+▶ **YouTube:** <https://youtu.be/7tyLlTHDxmY>
+
+[`media/video/ASKLEPIOS_demo.mp4`](media/video/ASKLEPIOS_demo.mp4) (2 min 55 s): the heritage CAD of CET-QUIR, how the surgeon uses the console, the wound closure step by step, the IPC timing, fault injection, the lunar hospital and the e-stop.
 
 | | |
 |---|---|
-| ![Arms](media/screenshots/02-arms.png) | ![Suture close-up](media/screenshots/03-suture-closeup.png) |
-| ![Safe stop](media/screenshots/04-safe-stop.png) | ![Lunar hospital](media/screenshots/05-lunar-hospital.png) |
+| ![Surgeon at the console](media/screenshots/03-console.png) | ![Step 2: bite through both wound edges](media/screenshots/04-wound-bite.png) |
+| ![Step 5: instrument tie](media/screenshots/05-wound-tie.png) | ![Wound closed](media/screenshots/06-wound-closed.png) |
+| ![Safe stop](media/screenshots/07-safe-stop.png) | ![Lunar hospital](media/screenshots/08-lunar-hospital.png) |
+
+## Architecture diagrams
+
+Flow, sequence and state diagrams of the controller, the QNX technology it uses and how the twin connects: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) ([Español](docs/ARQUITECTURA.md)).
 
 ## Simulated surgeries (from CET-QUIR)
 
 | Program | Origin | What happens |
 |---|---|---|
+| **3 · Wound closure** (default) | `web/wound.js` and `wound_task()` in `controller/src/control.c` | A simple, complete task, step by step: three interrupted stitches on a skin suture pad. Arm 1 (needle driver) bites through both wound edges with a half-circle needle of 7 mm radius, arm 3 (grasper) takes the tip and pulls the thread, then an instrument tie and knot; the wound closes stitch by stitch. Jaw targets go through the same filter, 3:1 scaling, speed limit and IK as the surgeon's hands. |
 | **1 · OR suture** | `original/cad-source/quir-quirofano.ts` and `_quir-consola.ts` (`gestoSutura`) | The surgeon's suture gesture, unchanged: 8 s period, clutch pressed at 1.5 s, needle arc with the right hand, grasper holding tissue with the left, camera tracking the field with an 8 mm pan. Tips at 3:1 scale about trocars at z = 1000 mm. The suture point is S = (0, −220, 910) mm. |
 | **2 · Lunar hospital** | `original/cad-source` (ASAC lunar hospital, CET-QUIR arms) | The same procedure, tele-operated from Earth over a **2.6 s one-way link** in supervised mode. The controller adds a 2,600-sample delay line and drops the tip limit to 20 mm/s. |
 | **0 · Hold** | — | The instruments hold position while the loop, watchdog and supervisor keep running. |
@@ -183,7 +191,7 @@ These come from CET-QUIR's `DISENO.md`, summarised in English in [`docs/DESIGN_S
 ## Status and honesty notes
 
 - This is a **proposed design for a bench and phantom research platform**. It is not a medical device, has never been used in real surgery, and is not for clinical use (see the disclaimer at the top).
-- **Collision-checked arms:** `node tools/check-collisions.mjs` sweeps both surgical programs (22 s each, every 25 ms) and a ±15° field sweep using the same part geometry the twin draws (`web/armgeom.js`). It reports the minimum clearance between arms (≈ 67 mm), within each arm (≈ 26 mm), to the crossbeam and to the drapes (≥ 20 mm), and fails on any interference. The controller clamps RCM pitch and yaw to this verified ±15° envelope; the mechanical range is ±45° / ±60°.
+- **Collision-checked arms:** `node tools/check-collisions.mjs` sweeps all three programs (1 and 2 for 22 s, the 3-stitch wound closure for 56 s, every 25 ms) and a ±15° field sweep using the same part geometry the twin draws (`web/armgeom.js`). It reports the minimum clearance between arms (≈ 65 mm), within each arm (≈ 26 mm), to the crossbeam and to the drapes (≥ 20 mm), and fails on any interference. The controller clamps RCM pitch and yaw to this verified ±15° envelope; the mechanical range is ±45° / ±60°.
 - **Network:** the twin's WebSocket checks the `Origin` and `Host` headers by exact match (localhost, the target's own IP address or the GitHub Pages twin only, so open the twin by IP, not by host name; this also blocks DNS rebinding), validates the handshake and range-checks every command. It has no login: run the target on a trusted lab network, because the UI can re-arm the simulated robot.
 - The joint server is a physical model standing in for the CAN-FD joint boards of the CET-QUIR design. On hardware it becomes a CAN-FD resource manager, and the message interface stays the same.
 - The controller uses only documented QNX 8.0 APIs (Neutrino IPC, pulses, `timer_create`, `name_attach`/`name_open`, `ClockCycles`, POSIX threads, `libsocket`). Timing figures shown in the twin come from whichever platform is connected; the twin always names it.
