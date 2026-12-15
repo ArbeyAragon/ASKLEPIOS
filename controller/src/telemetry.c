@@ -170,20 +170,58 @@ static int header(const char *req, const char *name, char *out, size_t outsz)
     return 0;
 }
 
-/* Cross-site WebSocket hijacking guard: a browser always sends Origin. Accept the
- * same host that served the page, localhost, and the public twin on GitHub Pages
- * (which can connect to a target with ?ws=). Tools without a browser send no Origin. */
-static int origin_ok(const char *req)
+/* Copies the host part of "host[:port]" / "[v6]:port" into out (brackets kept). */
+static void host_only(const char *hp, char *out, size_t outsz)
 {
-    char origin[256], host[256];
+    size_t n = 0;
+    if (hp[0] == '[') { while (hp[n] && hp[n] != ']') n++; if (hp[n] == ']') n++; }
+    else while (hp[n] && hp[n] != ':' && hp[n] != '/') n++;
+    if (n >= outsz) n = outsz - 1;
+    memcpy(out, hp, n); out[n] = 0;
+}
+
+/* A host name is trusted only if it is loopback or the literal IP address this
+ * connection arrived on (getsockname). Names that resolve elsewhere are refused,
+ * which defeats DNS rebinding (attacker.com -> 192.168.x.y). */
+static int host_trusted(const char *h, int fd)
+{
+    if (!strcmp(h, "localhost") || !strcmp(h, "127.0.0.1") || !strcmp(h, "[::1]")) return 1;
+    struct sockaddr_storage ss; socklen_t sl = sizeof ss;
+    if (getsockname(fd, (struct sockaddr *)&ss, &sl) != 0) return 0;
+    char ip[INET6_ADDRSTRLEN + 2] = {0};
+    if (ss.ss_family == AF_INET)
+        inet_ntop(AF_INET, &((struct sockaddr_in *)&ss)->sin_addr, ip, sizeof ip);
+    else if (ss.ss_family == AF_INET6) {
+        char t[INET6_ADDRSTRLEN];
+        inet_ntop(AF_INET6, &((struct sockaddr_in6 *)&ss)->sin6_addr, t, sizeof t);
+        snprintf(ip, sizeof ip, "[%s]", t);
+    }
+    return ip[0] && !strcmp(h, ip);
+}
+
+/* Cross-site WebSocket hijacking guard. Browsers always send Origin; tools without a
+ * browser send none and are accepted. Allowed browser origins, matched exactly:
+ *   - the public twin on GitHub Pages (it can connect to a target with ?ws=);
+ *   - an http(s) origin whose host is trusted (loopback or this socket's IP literal)
+ *     and, when the Host header is present, whose host matches it too. */
+static int origin_ok(const char *req, int fd)
+{
+    char origin[256], host[256], oh[256], hh[256];
     int ho = header(req, "Origin", origin, sizeof origin);
     if (ho == 0) return 1;
     if (ho < 0) return 0;
-    const char *o = strstr(origin, "://"); o = o ? o + 3 : origin;
-    if (header(req, "Host", host, sizeof host) == 1 && strcmp(o, host) == 0) return 1;
-    if (!strncmp(o, "localhost", 9) || !strncmp(o, "127.0.0.1", 9)) return 1;
     if (!strcmp(origin, "https://arbeyaragon.github.io")) return 1;
-    return 0;
+    const char *o;
+    if (!strncmp(origin, "http://", 7)) o = origin + 7;
+    else if (!strncmp(origin, "https://", 8)) o = origin + 8;
+    else return 0;
+    host_only(o, oh, sizeof oh);
+    if (!host_trusted(oh, fd)) return 0;
+    if (header(req, "Host", host, sizeof host) == 1) {
+        host_only(host, hh, sizeof hh);
+        if (!host_trusted(hh, fd)) return 0;
+    }
+    return 1;
 }
 
 static void reply_status(client_t *c, const char *status)
@@ -204,7 +242,7 @@ static void handle_http(client_t *c)
     int hk = header(c->in, "Sec-WebSocket-Key", key, sizeof key);
     if (hk == 0) { serve_file(c, path); return; }
     if (hk < 0 || strlen(key) != 24) { reply_status(c, "400 Bad Request"); return; }   /* base64 of 16 bytes */
-    if (!origin_ok(c->in)) { reply_status(c, "403 Forbidden"); return; }
+    if (!origin_ok(c->in, c->fd)) { reply_status(c, "403 Forbidden"); return; }
     char k[64];
     snprintf(k, sizeof k, "%s258EAFA5-E914-47DA-95CA-C5AB0DC85B11", key);
     uint8_t dg[20]; char acc[64];
