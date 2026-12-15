@@ -1,0 +1,62 @@
+[
+ {
+  "id": "title",
+  "caption": "",
+  "text": "ASKLEPIOS. An open-source surgical robot, driven by a QNX Neutrino eight real-time controller."
+ },
+ {
+  "id": "heritage",
+  "caption": "",
+  "text": "It is the brain of CET-QUIR, a three-arm research robot for minimally invasive surgery that I designed in CAD: remote centre of motion arms, nitinol tendon instruments, a surgeon console and a two-channel safety supervisor."
+ },
+ {
+  "id": "overview",
+  "caption": "Live digital twin — every value streamed from the controller",
+  "text": "ASKLEPIOS streams the robot into a Three.js digital twin. Every joint angle, tendon tension and timing value comes from the controller over a WebSocket. In this recording the controller runs in host emulation on my Mac; the same source builds with q c c for QNX eight targets, where the twin is served by the target itself."
+ },
+ {
+  "id": "suture",
+  "caption": "Surgery 1 · OR suture — 1 kHz loop, 6 Hz filter, 3:1 scaling, RCM inverse kinematics",
+  "text": "This is the suture procedure from the original project. A one kilohertz loop, woken by a QNX timer pulse, filters the surgeon's hands at six hertz, scales them three to one, limits the tips to fifty millimetres per second, and solves inverse kinematics about each trocar."
+ },
+ {
+  "id": "ipc",
+  "caption": "MsgSend · MsgReceive · MsgReply · ClockCycles · SCHED_FIFO",
+  "text": "Every tick, the control thread talks to the joint server and to the safety supervisor with native QNX message passing, and measures the loop period, jitter and both round trips with ClockCycles."
+ },
+ {
+  "id": "hang",
+  "caption": "Fault: console hang → 20 ms heartbeat watchdog → SAFE STOP",
+  "text": "Now I hang the console. The supervisor, the highest priority thread, misses the twenty millisecond heartbeat and cuts motor power with the brakes closed. The reaction time is measured."
+ },
+ {
+  "id": "tendon",
+  "caption": "Fault: nitinol tendon break (< 1 N) → SAFE STOP",
+  "text": "After a manual re-arm, a broken nitinol tendon is detected below one newton, and the robot stops again."
+ },
+ {
+  "id": "video",
+  "caption": "Fault: endoscope video lost → PAUSE",
+  "text": "If the endoscope video is lost, teleoperation pauses until the image returns."
+ },
+ {
+  "id": "stress",
+  "caption": "CPU stress: 3 busy threads at priority 8 vs. control loop at priority 50",
+  "text": "Three busy threads at low priority. On QNX, the priority preemptive scheduler keeps the control loop untouched."
+ },
+ {
+  "id": "lunar",
+  "caption": "Surgery 2 · Lunar hospital — Earth to Moon link, 2.6 s delay, supervised 20 mm/s",
+  "text": "The second surgery comes from my lunar hospital concept: the same suture, operated from Earth through a two point six second delay. The controller runs the delay line and a supervised twenty millimetre per second limit."
+ },
+ {
+  "id": "estop",
+  "caption": "Emergency stop: UI, keyboard, or a separate QNX process via name_open()",
+  "text": "The emergency stop works from the interface, the keyboard, or from a separate QNX process that finds the supervisor with name open."
+ },
+ {
+  "id": "outro",
+  "caption": "",
+  "text": "ASKLEPIOS is a proposed research design. It is not a medical device, and it has never been used in real surgery. The controller and the full robot design are open source under Apache two point zero. Build it for QNX eight, open the twin from the target, and break it safely. Thank you."
+ }
+]

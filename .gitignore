@@ -1,0 +1,6 @@
+controller/build/
+node_modules/
+.asklepios.pid
+.asklepios.log*
+.DS_Store
+*.webm

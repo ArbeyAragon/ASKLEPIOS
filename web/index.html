@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ASKLEPIOS — QNX real-time surgical robot digital twin</title>
+<meta name="description" content="Open-source surgical robot (CET-QUIR) driven by a QNX Neutrino 8.0 real-time controller, visualised as a live Three.js digital twin.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%230a1a2a'/><path d='M32 8v48M22 18c0-6 20-6 20 0s-20 8-20 14 20 8 20 14-20 6-20 0' stroke='%2346e3a8' stroke-width='5' fill='none' stroke-linecap='round'/></svg>">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{ "imports": { "three": "./vendor/three.module.min.js" } }</script>
+</head>
+<body>
+<canvas id="scene"></canvas>
+
+<header id="top">
+  <div class="brand">
+    <div class="mark"><svg viewBox="0 0 64 64"><path d="M32 6v52M21 17c0-7 22-7 22 0s-22 9-22 16 22 9 22 16-22 7-22 0" stroke="currentColor" stroke-width="5" fill="none" stroke-linecap="round"/></svg></div>
+    <div>
+      <h1>ASKLEPIOS</h1>
+      <p>Surgical robot control · QNX Neutrino 8.0</p>
+    </div>
+  </div>
+  <div class="strip">
+    <div><label>Procedure</label><b id="p_proc">Laparoscopic suture</b></div>
+    <div><label>Patient</label><b>Phantom ABD-01</b></div>
+    <div><label>Robot</label><b>CET-QUIR · 3 arms · RCM</b></div>
+    <div><label>Scaling</label><b>3 : 1</b></div>
+    <div><label>Elapsed</label><b id="p_elapsed" class="mono">00:00</b></div>
+    <div class="statebox"><label>Safety state</label><b id="p_state">—</b></div>
+  </div>
+  <div class="link">
+    <span id="conn" class="badge sim">BROWSER SIMULATION</span>
+    <button id="cfgbtn" class="icon" title="Connect to a QNX target">⚙</button>
+  </div>
+  <div id="cfg">
+    <p id="osinfo"></p>
+    <input id="wsurl" placeholder="ws://qnx-target:8080/" spellcheck="false">
+    <button id="connect">Connect to QNX target</button>
+  </div>
+</header>
+
+<aside id="left" class="panel">
+  <section>
+    <h2>Procedure</h2>
+    <div class="progs" id="programs">
+      <button data-p="1" class="on"><i>01</i><span>OR suture<small>Earth operating room</small></span></button>
+      <button data-p="2"><i>02</i><span>Lunar hospital<small>Earth → Moon · 2.6 s link</small></span></button>
+      <button data-p="0"><i>00</i><span>Hold position<small>instruments parked</small></span></button>
+    </div>
+    <p class="hint" id="proghint"></p>
+  </section>
+  <section>
+    <h2>Safety supervisor <small>FIFO 60 · name_attach</small></h2>
+    <ol id="states"></ol>
+    <p id="reason" class="reason">—</p>
+    <div class="row">
+      <button id="power" class="ghost">Power on</button>
+      <button id="presence" class="ghost toggle on">Surgeon present</button>
+      <button id="clutch" class="ghost toggle on">Clutch</button>
+    </div>
+    <div class="row">
+      <button id="reset" class="ghost">Re-arm</button>
+      <button id="estop" class="estop"><span>STOP</span><small>emergency · space</small></button>
+    </div>
+  </section>
+  <section>
+    <h2>Fault injection <small>test the safety chain</small></h2>
+    <div class="faults">
+      <button data-f="1"><b>Console hang</b><small>heartbeat lost → SAFE STOP</small></button>
+      <button data-f="2"><b>Encoder</b><small>dual-encoder mismatch</small></button>
+      <button data-f="4"><b>Tendon break</b><small>nitinol &lt; 1 N</small></button>
+      <button data-f="8"><b>Video loss</b><small>endoscope → PAUSE</small></button>
+      <button data-f="16" class="wide"><b>CPU stress</b><small>3 busy threads at priority 8 vs. the 1 kHz loop at priority 50</small></button>
+    </div>
+  </section>
+</aside>
+
+<aside id="right" class="panel monitor">
+  <div class="mhead"><span>ROBOT VITALS</span><span id="loopsrc">1 kHz · SCHED_FIFO 50</span></div>
+  <div class="vital green">
+    <div class="vl"><label>LOOP PERIOD</label><small>µs · target 1000</small></div>
+    <canvas id="w_loop" width="420" height="90"></canvas>
+    <div class="vv"><b id="k_period">—</b><small>jitter <span id="k_jitter">—</span> · max <span id="k_max">—</span> · overruns <span id="k_over">0</span></small></div>
+  </div>
+  <div class="vital cyan">
+    <div class="vl"><label>IPC ROUND TRIP</label><small>µs · MsgSend</small></div>
+    <canvas id="w_ipc" width="420" height="90"></canvas>
+    <div class="vv"><b id="k_ipcj">—</b><small>joints · supervisor <span id="k_ipcs">—</span></small></div>
+  </div>
+  <div class="vital amber">
+    <div class="vl"><label>TIP SPEED</label><small>mm/s · limit 50</small></div>
+    <canvas id="w_speed" width="420" height="90"></canvas>
+    <div class="vv"><b id="k_speed">—</b><small>stitches <span id="k_stitch">0</span> · t <span id="k_t">—</span> s</small></div>
+  </div>
+  <div class="vital red">
+    <div class="vl"><label>FAULT → BRAKES</label><small>ms · target ≤ 50</small></div>
+    <p class="hint" id="reactcause">Watchdog: 20 ms console heartbeat timeout.</p>
+    <div class="vv"><b id="k_react">—</b><small>last safe stop</small></div>
+  </div>
+  <section>
+    <h2>Loop period histogram <small>ClockCycles()</small></h2>
+    <canvas id="hist" width="600" height="150"></canvas>
+    <p class="hint" id="histhint"></p>
+  </section>
+  <section>
+    <h2>Nitinol tendons <small>N · limit 15</small></h2>
+    <div class="tendons" id="tendons"></div>
+    <div class="tlabels"><span>Needle driver (R)</span><span>Grasper (L)</span></div>
+  </section>
+  <section>
+    <h2>Joints</h2>
+    <table id="joints"><thead><tr><th></th><th>pitch°</th><th>yaw°</th><th>ins mm</th><th>roll°</th><th>grip°</th></tr></thead><tbody></tbody></table>
+  </section>
+</aside>
+
+<div id="endo">
+  <div class="endolabel"><span class="dot"></span>ENDOSCOPE · ARM 3 · 60 fps</div>
+  <div class="reticle"></div>
+  <div id="novideo">NO SIGNAL<small>teleoperation paused</small></div>
+</div>
+<div id="caption"></div>
+<div id="disclaimer"><b>Proposed design · research only.</b> ASKLEPIOS / CET-QUIR is a design concept and simulation. It is not a medical device, has not been clinically validated and has never been used in real surgery.</div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
