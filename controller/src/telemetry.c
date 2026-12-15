@@ -202,11 +202,11 @@ static int host_trusted(const char *h, int fd)
 /* Cross-site WebSocket hijacking guard. Browsers always send Origin; tools without a
  * browser send none and are accepted. Allowed browser origins, matched exactly:
  *   - the public twin on GitHub Pages (it can connect to a target with ?ws=);
- *   - an http(s) origin whose host is trusted (loopback or this socket's IP literal)
- *     and, when the Host header is present, whose host matches it too. */
+ *   - an http(s) origin whose host:port equals the Host header exactly and whose
+ *     host is trusted (loopback or this socket's IP literal). */
 static int origin_ok(const char *req, int fd)
 {
-    char origin[256], host[256], oh[256], hh[256];
+    char origin[256], host[256], oh[256];
     int ho = header(req, "Origin", origin, sizeof origin);
     if (ho == 0) return 1;
     if (ho < 0) return 0;
@@ -215,13 +215,11 @@ static int origin_ok(const char *req, int fd)
     if (!strncmp(origin, "http://", 7)) o = origin + 7;
     else if (!strncmp(origin, "https://", 8)) o = origin + 8;
     else return 0;
+    /* same origin: full authority (host and port) must equal Host, so a page served by
+     * another service on this machine (e.g. localhost:3000) cannot drive the robot */
+    if (header(req, "Host", host, sizeof host) != 1 || strcmp(o, host) != 0) return 0;
     host_only(o, oh, sizeof oh);
-    if (!host_trusted(oh, fd)) return 0;
-    if (header(req, "Host", host, sizeof host) == 1) {
-        host_only(host, hh, sizeof hh);
-        if (!host_trusted(hh, fd)) return 0;
-    }
-    return 1;
+    return host_trusted(oh, fd);
 }
 
 static void reply_status(client_t *c, const char *status)
