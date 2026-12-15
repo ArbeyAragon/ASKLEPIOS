@@ -17,6 +17,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <ctype.h>
 #include <sys/select.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -150,6 +151,48 @@ static void send_config(client_t *c)
     ws_send(c, j, (size_t)n);
 }
 
+/* Case-insensitive header lookup; copies the value (up to CR) into out. Returns 0 if absent. */
+static int header(const char *req, const char *name, char *out, size_t outsz)
+{
+    size_t nl = strlen(name);
+    for (const char *p = strstr(req, "\r\n"); p && p[2]; p = strstr(p + 2, "\r\n")) {
+        const char *h = p + 2;
+        size_t i = 0;
+        while (i < nl && h[i] && tolower((unsigned char)h[i]) == tolower((unsigned char)name[i])) i++;
+        if (i != nl || h[nl] != ':') continue;
+        h += nl + 1; while (*h == ' ') h++;
+        size_t n = 0;
+        while (h[n] && h[n] != '\r') n++;
+        if (n >= outsz) return -1;                 /* too long: reject */
+        memcpy(out, h, n); out[n] = 0;
+        return 1;
+    }
+    return 0;
+}
+
+/* Cross-site WebSocket hijacking guard: a browser always sends Origin. Accept the
+ * same host that served the page, localhost, and the public twin on GitHub Pages
+ * (which can connect to a target with ?ws=). Tools without a browser send no Origin. */
+static int origin_ok(const char *req)
+{
+    char origin[256], host[256];
+    int ho = header(req, "Origin", origin, sizeof origin);
+    if (ho == 0) return 1;
+    if (ho < 0) return 0;
+    const char *o = strstr(origin, "://"); o = o ? o + 3 : origin;
+    if (header(req, "Host", host, sizeof host) == 1 && strcmp(o, host) == 0) return 1;
+    if (!strncmp(o, "localhost", 9) || !strncmp(o, "127.0.0.1", 9)) return 1;
+    if (!strcmp(origin, "https://arbeyaragon.github.io")) return 1;
+    return 0;
+}
+
+static void reply_status(client_t *c, const char *status)
+{
+    char m[128];
+    int n = snprintf(m, sizeof m, "HTTP/1.1 %s\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", status);
+    send_all(c->fd, m, (size_t)n); drop(c);
+}
+
 static void handle_http(client_t *c)
 {
     c->in[c->n] = 0;
@@ -157,14 +200,13 @@ static void handle_http(client_t *c)
     char method[8], path[512];
     if (sscanf(c->in, "%7s %511s", method, path) != 2) { drop(c); return; }
     char *q = strchr(path, '?'); if (q) *q = 0;
-    const char *key = strstr(c->in, "Sec-WebSocket-Key:");
-    if (!key) key = strstr(c->in, "sec-websocket-key:");
-    if (!key) { serve_file(c, path); return; }
-    key += 18; while (*key == ' ') key++;
-    char k[128]; int i = 0;
-    while (key[i] && key[i] != '\r' && i < 100) { k[i] = key[i]; i++; }
-    k[i] = 0;
-    strcat(k, "258EAFA5-E914-47DA-95CA-C5AB0DC85B11");
+    char key[64];
+    int hk = header(c->in, "Sec-WebSocket-Key", key, sizeof key);
+    if (hk == 0) { serve_file(c, path); return; }
+    if (hk < 0 || strlen(key) != 24) { reply_status(c, "400 Bad Request"); return; }   /* base64 of 16 bytes */
+    if (!origin_ok(c->in)) { reply_status(c, "403 Forbidden"); return; }
+    char k[64];
+    snprintf(k, sizeof k, "%s258EAFA5-E914-47DA-95CA-C5AB0DC85B11", key);
     uint8_t dg[20]; char acc[64];
     sha1((uint8_t *)k, strlen(k), dg); b64(dg, 20, acc);
     char resp[256];
@@ -180,6 +222,7 @@ static void do_command(const char *txt)
     memset(&m, 0, sizeof m);
     m.hdr.type = ASK_MSG_COMMAND;
     if (sscanf(txt, "cmd %d %d", &m.cmd, &m.arg) < 1) return;
+    if (m.cmd < CMD_POWER || m.cmd > CMD_PROGRAM || m.arg < 0 || m.arg > 64) return;   /* range check */
     if (MsgSend(s_sup_coid, &m, sizeof m, &r, sizeof r) == -1) perror("MsgSend command");
 }
 
